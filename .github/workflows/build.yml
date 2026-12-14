@@ -1,0 +1,51 @@
+name: Compilar GTACoop
+
+on:
+  push:
+    branches: [ "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Descargar código del fork
+        uses: actions/checkout@v4
+
+      - name: Clonar Lidgren.Network
+        run: gh repo clone lidgren/lidgren-network-gen3
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Configurar NuGet
+        uses: nuget/setup-nuget@v2
+
+      - name: Configurar MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Configurar .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            6.0.x
+            8.0.x
+
+      - name: Restaurar paquetes NuGet (Cliente, Servidor y Lidgren)
+        run: |
+          nuget restore GTACoOp.sln
+          dotnet restore lidgren-network-gen3/Lidgren.Network.MultiTarget/Lidgren.Network.MultiTarget.csproj
+
+      - name: Compilar solución
+        run: msbuild GTACoOp.sln /t:Build /p:Configuration=Release /p:Platform="Any CPU" /m
+
+      - name: Publicar servidor portable (Windows x64)
+        run: dotnet publish gtaserver.core/gtaserver.core.csproj -c Release -r win-x64 --self-contained true -o ./Servidor-Portable
+
+      - name: Guardar archivos compilados
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTACoop-Compilado
+          path: |
+            **/bin/Release/**
+            Servidor-Portable/**

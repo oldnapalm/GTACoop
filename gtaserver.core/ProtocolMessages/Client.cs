@@ -22,6 +22,11 @@ namespace GTAServer.ProtocolMessages
         public string KickReason { get; set; }
         public Client KickedBy { get; set; }
         public bool Silent { get; set; }
+        public long LastAttackerId { get; set; }
+        public byte LastHitType { get; set; }
+        public int LastHitWeaponHash { get; set; }
+        public System.DateTime LastHitTimeUtc { get; set; }
+        public int KillStreak { get; set; }
 
         public Vector3 Position
         {

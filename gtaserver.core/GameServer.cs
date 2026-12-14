@@ -626,7 +626,7 @@ namespace GTAServer
             {
                 case NetConnectionStatus.Connected:
                     logger.LogInformation(LogEvent.StatusChange, $"Connected: {client.DisplayName}@{msg.SenderEndPoint.Address}");
-                    SendNotificationToAll($"Player connected: {client.DisplayName}");
+                    SendNotificationToAll($"~g~• ~b~{client.DisplayName} ~w~вошёл в сессию.");
 
                     if (!string.IsNullOrEmpty(Motd)) 
                     { 
@@ -651,7 +651,7 @@ namespace GTAServer
                             else
                             {
                                 SendNotificationToAll(
-                                    $"Player disconnected: {client.DisplayName}");
+                                    $"~r~• ~b~{client.DisplayName} ~w~покинул сессию.");
                             }
                         }
                         var dcMsg = new PlayerDisconnect()
@@ -880,8 +880,8 @@ namespace GTAServer
                             pedData = pluginPedData.Data;
 
                             pedData.Id = msg.SenderConnection.RemoteUniqueIdentifier;
+                            SendToAll(pedData, PacketType.NpcPedPositionData, NetDeliveryMethod.UnreliableSequenced, client);
                         }
-                        SendToAll(pedData, PacketType.NpcPedPositionData, NetDeliveryMethod.UnreliableSequenced, client);
                     }
                     break;
                 case PacketType.WorldSharingStop:
@@ -938,6 +938,46 @@ namespace GTAServer
                     {
                         GameEvents.PlayerSpawned(client);
                         logger.LogInformation("Player spawned: " + client.DisplayName);
+
+                        string victimName = client.DisplayName ?? "Player";
+                        client.KillStreak = 0;
+
+                        Client killer = null;
+                        if (client.LastAttackerId != 0 && (DateTime.UtcNow - client.LastHitTimeUtc).TotalSeconds <= 12)
+                        {
+                            lock (Clients)
+                            {
+                                killer = Clients.FirstOrDefault(c => c?.NetConnection != null &&
+                                    c.NetConnection.RemoteUniqueIdentifier == client.LastAttackerId);
+                            }
+                        }
+
+                        string feedMsg;
+                        if (killer != null && killer != client)
+                        {
+                            killer.KillStreak++;
+                            string killerName = killer.DisplayName ?? "Player";
+                            if (client.LastHitType == 1)
+                                feedMsg = $"~r~{killerName} ~w~сбил ~b~{victimName}~w~.";
+                            else if (client.LastHitType == 2)
+                                feedMsg = $"~r~{killerName} ~w~забил до смерти ~b~{victimName}~w~.";
+                            else
+                                feedMsg = $"~r~{killerName} ~w~ликвидировал ~b~{victimName}~w~.";
+
+                            SendNotificationToAll(feedMsg);
+                            if (killer.KillStreak >= 3)
+                            {
+                                SendNotificationToAll($"~y~{killerName} ~w~на серии: ~r~{killer.KillStreak} убийств~w~!");
+                            }
+                        }
+                        else
+                        {
+                            feedMsg = $"~b~{victimName} ~w~погиб.";
+                            SendNotificationToAll(feedMsg);
+                        }
+
+                        client.LastAttackerId = 0;
+                        SendPluginMessageToAll("builtin:killfeed", BitConverter.GetBytes(client.NetConnection.RemoteUniqueIdentifier));
                     }
                     break;
                 case PacketType.PluginMessage:
@@ -953,11 +993,70 @@ namespace GTAServer
                             Data = data
                         };
 
+                        if (name == "builtin:ping" && data != null && data.Length <= 256)
+                        {
+                            using (var ms = new MemoryStream())
+                            using (var bw = new BinaryWriter(ms))
+                            {
+                                bw.Write(client.DisplayName ?? "Player");
+                                bw.Write(data);
+                                var relayPayload = ms.ToArray();
+                                var outMsg = Server.CreateMessage();
+                                outMsg.Write((int)PacketType.PluginMessage);
+                                outMsg.Write(name);
+                                outMsg.Write(relayPayload.Length);
+                                outMsg.Write(relayPayload);
+                                lock (Clients)
+                                {
+                                    var targets = Clients
+                                        .Where(c => c.NetConnection != null && c.NetConnection.RemoteUniqueIdentifier != client.NetConnection.RemoteUniqueIdentifier)
+                                        .Select(c => c.NetConnection)
+                                        .ToList();
+                                    if (targets.Count > 0)
+                                        Server.SendMessage(outMsg, targets, NetDeliveryMethod.ReliableOrdered, 0);
+                                }
+                            }
+                        }
+
                         PacketEvents.PluginMessage(client, message);
                     }
                     break;
                 // The following is normally only received on the client.
                 case PacketType.PlayerDisconnect:
+                    break;
+                case PacketType.PlayerHit:
+                    {
+                        var len = msg.ReadInt32();
+                        var hitData = Util.DeserializeBinary<PlayerHitData>(msg.ReadBytes(len));
+                        if (hitData != null)
+                        {
+                            hitData.AttackerId = client.NetConnection.RemoteUniqueIdentifier;
+                            hitData.Damage = Math.Clamp(hitData.Damage, 0, 200);
+                            hitData.RagdollDuration = Math.Clamp(hitData.RagdollDuration, 0, 5000);
+
+                            Client target = null;
+                            lock (Clients)
+                            {
+                                target = Clients.FirstOrDefault(c => c?.NetConnection != null &&
+                                    c.NetConnection.RemoteUniqueIdentifier == hitData.TargetId);
+                            }
+
+                            if (target != null && target != client)
+                            {
+                                target.LastAttackerId = hitData.AttackerId;
+                                target.LastHitType = hitData.HitType;
+                                target.LastHitWeaponHash = hitData.WeaponHash;
+                                target.LastHitTimeUtc = DateTime.UtcNow;
+
+                                var outBin = Util.SerializeBinary(hitData);
+                                var outMsg = Server.CreateMessage();
+                                outMsg.Write((int)PacketType.PlayerHit);
+                                outMsg.Write(outBin.Length);
+                                outMsg.Write(outBin);
+                                target.NetConnection.SendMessage(outMsg, NetDeliveryMethod.ReliableOrdered, GetChannelForClient(target));
+                            }
+                        }
+                    }
                     break;
                 case PacketType.DiscoveryResponse:
                     break;

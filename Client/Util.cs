@@ -32,7 +32,7 @@ namespace GTACoOp
 
         public static string[] GetRadioStations()
         {
-            return (string[]) typeof(Game).GetProperty("radioNames")?.GetValue(typeof(Game));
+            return typeof(Game).GetProperty("radioNames")?.GetValue(typeof(Game)) as string[];
         }
 
         public static int GetTrackId()
@@ -43,7 +43,7 @@ namespace GTACoOp
 
         public static bool IsVehicleEmpty(Vehicle veh)
         {
-            if (veh == null) return true;
+            if (veh == null || !veh.Exists()) return true;
             if (!veh.IsSeatFree(VehicleSeat.Driver)) return false;
             for (int i = 0; i < veh.PassengerCapacity; i++)
             {
@@ -56,9 +56,10 @@ namespace GTACoOp
         public static Dictionary<int, int> GetVehicleMods(Vehicle veh)
         {
             var dict = new Dictionary<int, int>();
+            if (veh == null || !veh.Exists() || veh.Mods == null) return dict;
             foreach (VehicleMod mod in veh.Mods.ToArray())
             {
-                dict.Add((int)mod.Type, mod.Index);
+                dict[(int)mod.Type] = mod.Index;
             }
             return dict;
         }
@@ -66,13 +67,25 @@ namespace GTACoOp
         public static Dictionary<int, int> GetPlayerProps(Ped ped)
         {
             var props = new Dictionary<int, int>();
+            if (ped == null || !ped.Exists()) return props;
             for (int i = 0; i < 12; i++)
             {
                 var mod = Function.Call<int>(Hash.GET_PED_DRAWABLE_VARIATION, ped.Handle, i);
                 if (mod == -1) continue;
-                props.Add(i, mod);
-                props.Add(i + 12, Function.Call<int>(Hash.GET_PED_TEXTURE_VARIATION, ped.Handle, i));
-                props.Add(i + 24, Function.Call<int>(Hash.GET_PED_PALETTE_VARIATION, ped.Handle, i));
+                props[i] = mod;
+                props[i + 12] = Function.Call<int>(Hash.GET_PED_TEXTURE_VARIATION, ped.Handle, i);
+                props[i + 24] = Function.Call<int>(Hash.GET_PED_PALETTE_VARIATION, ped.Handle, i);
+            }
+            // Head/face accessories: 0=Hat, 1=Glasses, 2=Ears, 6=Watches, 7=Bracelets
+            int[] propSlots = { 0, 1, 2, 6, 7 };
+            foreach (int slot in propSlots)
+            {
+                int propIdx = Function.Call<int>(Hash.GET_PED_PROP_INDEX, ped.Handle, slot);
+                props[100 + slot] = propIdx;
+                if (propIdx >= 0)
+                {
+                    props[110 + slot] = Function.Call<int>(Hash.GET_PED_PROP_TEXTURE_INDEX, ped.Handle, slot);
+                }
             }
             return props;
         }

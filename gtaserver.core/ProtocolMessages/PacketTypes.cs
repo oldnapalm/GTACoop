@@ -1,4 +1,4 @@
-﻿namespace GTAServer.ProtocolMessages
+namespace GTAServer.ProtocolMessages
 {
     public enum PacketType
     {
@@ -20,6 +20,7 @@
         NativeOnDisconnectRecall = 15,
         VoiceChatData = 16,
         WorldCleanUpRequest = 17,
-        PluginMessage = 18
+        PluginMessage = 18,
+        PlayerHit = 19
     }
 }

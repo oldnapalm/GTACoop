@@ -64,5 +64,17 @@ namespace GTAServer.ProtocolMessages
         public int LandingGearState { get; set; }
         [ProtoMember(23)]
         public int Livery { get; set; }
+        [ProtoMember(24)]
+        public int VehicleHandle { get; set; }
+        [ProtoMember(25)]
+        public bool IsAiming { get; set; }
+        [ProtoMember(26)]
+        public bool IsShooting { get; set; }
+        [ProtoMember(27)]
+        public Vector3 AimCoords { get; set; }
+        [ProtoMember(28)]
+        public int WeaponHash { get; set; }
+        [ProtoMember(29)]
+        public bool IsDucking { get; set; }
     }
 }
